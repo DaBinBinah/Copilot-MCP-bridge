@@ -89,7 +89,7 @@
     "options": {
       "port": 14330,
       "mcp_port": 14331,
-      "cdp_port": 29229
+      "cdp_port": 29230
     },
     "icon": "https://raw.githubusercontent.com/DaBinBinah/Copilot-MCP-bridge/main/page/icon.png"
   },

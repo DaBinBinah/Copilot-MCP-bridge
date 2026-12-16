@@ -9,7 +9,7 @@
 ## 核心能力
 
 1. **Microsoft 365 Copilot 网页版桥接（Provider + 本地网关 `127.0.0.1:14330`）**
-   - 通过 Chromium CDP（默认 `29229`）驱动本机 Chrome / Edge 中的 `copilot.cloud.microsoft/chat/` 标签页，不抓取或重放 Microsoft Cookie。
+   - 通过 Chromium CDP（默认 `29230`）驱动本机 Chrome / Edge 中的 `copilot.cloud.microsoft/chat/` 标签页，不抓取或重放 Microsoft Cookie。
    - 兼容 OpenAI Chat Completions（`/v1/chat/completions`）、OpenAI Responses（`/v1/responses`）和 Anthropic Messages（`/v1/messages`），支持流式 SSE 与工具调用桥接（Tool Call Bridge）。
    - 支持按请求模型 ID 自动切换顶部 `#gptModeSwitcher` 模型档位（`copilot-web-auto`、`copilot-gpt-quick`、`copilot-gpt-deep`、`copilot-claude-sonnet`、`copilot-claude-opus`）。
 2. **Coding Tools MCP 风格工作区服务（`127.0.0.1:14331`，默认关闭）**
