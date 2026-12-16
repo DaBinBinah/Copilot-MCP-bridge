@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copilot MCP Bridge</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --border: rgba(0, 0, 0, 0.08);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #0071e3;
+    --accent-soft: rgba(0, 113, 227, 0.1);
+    --ok: #28a745;
+    --warn: #d97706;
+    --err: #dc2626;
+    --code-bg: #f1f3f5;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #141416;
+      --card: #1e1e22;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f5f5f7;
+      --muted: rgba(235, 235, 245, 0.62);
+      --accent: #0a84ff;
+      --accent-soft: rgba(10, 132, 255, 0.16);
+      --code-bg: #121214;
+    }
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141416;
+    --card: #1e1e22;
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f5f5f7;
+    --muted: rgba(235, 235, 245, 0.62);
+    --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.16);
+    --code-bg: #121214;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.55 var(--font); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 18px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; }
+  .tab { border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 8px; font: 500 13px/1 var(--font); cursor: pointer; }
+  .tab.active { background: var(--accent-soft); color: var(--accent); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .field { margin: 10px 0; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input[type="text"], select, textarea {
+    width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--code-bg); color: var(--text); font: 13px/1.4 var(--font);
+  }
+  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
+  .btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 7px 12px; border-radius: 8px; font: 500 12.5px/1 var(--font); cursor: pointer;
+  }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
+  .btn.danger { background: var(--err); border-color: transparent; color: #fff; }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .status-line { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+  pre {
+    margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--code-bg);
+    border: 1px solid var(--border); font: 12px/1.45 var(--mono); overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .warn-box {
+    padding: 9px 12px; border-radius: 8px; background: rgba(217, 119, 6, 0.12);
+    border: 1px solid rgba(217, 119, 6, 0.28); font-size: 12px; margin-bottom: 10px;
+  }
+  .check-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); gap: 10px; }
+  .check-item:last-child { border-bottom: 0; }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; background: #1d1d1f; color: #fff;
+    padding: 8px 14px; border-radius: 8px; font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Copilot MCP Bridge</h1>
+      <span id="verBadge" class="badge">v0.1.0</span>
+    </div>
+    <div class="row" style="margin:0">
+      <button id="refreshBtn" class="btn" type="button">刷新状态</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="bridge" type="button">Copilot 桥接</button>
+    <button class="tab" data-tab="workspace" type="button">工作区 MCP (Coding Tools)</button>
+    <button class="tab" data-tab="gateway" type="button">本地 API 网关</button>
+    <button class="tab" data-tab="diag" type="button">活动与诊断</button>
+  </nav>
+
+  <!-- TAB 1: Copilot Bridge -->
+  <section id="tab-bridge" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <h2>Copilot 网页标签页 (CDP)</h2>
+        <div class="status-line"><span id="cdpDot" class="dot"></span><span id="cdpStatus">检测中…</span></div>
+        <div id="cdpDetail" class="muted" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="launchBrowserBtn" class="btn primary" type="button">打开 Copilot 网页</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>本地服务状态</h2>
+        <div class="status-line"><span id="svcDot" class="dot ok"></span><span id="svcStatus">运行中</span></div>
+        <div id="svcDetail" class="muted" style="margin-top:6px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>桥接设置</h2>
+      <div class="grid">
+        <div class="field">
+          <label for="bridgeMode">桥接模式</label>
+          <select id="bridgeMode">
+            <option value="dom">Direct Browser DOM（默认，无需公网隧道）</option>
+            <option value="auto">Auto（隧道在线且长提示词走 MCP，否则 DOM）</option>
+            <option value="mcp">Sandboxed MCP Relay（read_inbox / write_outbox）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="copilotUrl">Copilot 网页地址</label>
+          <input id="copilotUrl" type="text" placeholder="https://copilot.cloud.microsoft/chat/">
+        </div>
+      </div>
+      <div class="row">
+        <label><input id="toolBridge" type="checkbox"> 启用工具调用桥接（Tool Call Bridge）</label>
+        <label style="margin-left:14px"><input id="autoApproveTools" type="checkbox"> 自动确认 MCP 弹窗（默认关闭）</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="saveBridgeBtn" class="btn primary" type="button">保存桥接设置</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>快速对话测试</h2>
+      <div class="grid">
+        <div class="field">
+          <label for="testModel">测试模型</label>
+          <select id="testModel"></select>
+        </div>
+        <div class="field">
+          <label for="testPrompt">测试提示词</label>
+          <input id="testPrompt" type="text" value="用一句话回复：Copilot MCP Bridge 已连通。">
+        </div>
+      </div>
+      <div class="row">
+        <button id="testChatBtn" class="btn primary" type="button">发送测试</button>
+      </div>
+      <pre id="testOutput" hidden></pre>
+    </div>
+  </section>
+
+  <!-- TAB 2: Coding Tools MCP Workspace -->
+  <section id="tab-workspace" class="panel">
+    <div class="warn-box">
+      工作区 MCP 参考 <strong>Coding Tools MCP Desktop</strong> 设计：默认关闭。开启后，连接该 MCP 端点的云端网页 AI（如 Copilot、ChatGPT Dots、Gemini）可按所选权限访问该目录。请优先选择单个测试仓库目录，切勿选择整个主目录。
+    </div>
+    <div class="card">
+      <h2>工作区配置</h2>
+      <div class="row">
+        <label><input id="workspaceEnabled" type="checkbox"> 启用 Coding Tools MCP 工作区工具（16 个文件 / 搜索 / Git / 命令工具）</label>
+      </div>
+      <div class="field">
+        <label for="workspaceDir">工作区绝对路径</label>
+        <input id="workspaceDir" type="text" placeholder="/path/to/your/project">
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="permissionMode">权限模式</label>
+          <select id="permissionMode">
+            <option value="safe">Safe（默认：只读文件 / 搜索 / Git，禁止修改文件与执行命令）</option>
+            <option value="trusted">Trusted（允许 apply_patch / apply_changes / exec_command，仅限可信项目）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mcpAuthMode">MCP 认证方式</label>
+          <select id="mcpAuthMode">
+            <option value="url_token">URL 令牌 (?token=...，适合仅接受 URL 的网页连接器)</option>
+            <option value="path_token">路径令牌 (/mcp/&lt;key&gt;)</option>
+            <option value="bearer">Bearer Token (Authorization: Bearer)</option>
+            <option value="basic">HTTP Basic (用户名 + 令牌)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="customMcpBaseUrl">自定义公网域名 / FRP / 命名隧道地址（留空则使用 Cloudflare Quick Tunnel）</label>
+        <input id="customMcpBaseUrl" type="text" placeholder="https://mcp.example.com">
+      </div>
+      <div class="row">
+        <button id="saveWorkspaceBtn" class="btn primary" type="button">保存工作区设置</button>
+        <button id="rotateMcpKeyBtn" class="btn" type="button">轮换 MCP 令牌</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>连接与公网隧道</h2>
+      <div class="status-line"><span id="tunnelDot" class="dot"></span><span id="tunnelStatus">未启动</span></div>
+      <div id="tunnelError" class="muted" style="color:var(--err);margin-top:4px"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="startTunnelBtn" class="btn primary" type="button">启动 Cloudflare 临时隧道</button>
+        <button id="stopTunnelBtn" class="btn danger" type="button">停止隧道</button>
+      </div>
+      <div class="field">
+        <label>本机 MCP 端点（仅本机客户端）</label>
+        <div class="row" style="margin:0">
+          <input id="localMcpUrl" type="text" readonly style="flex:1">
+          <button id="copyLocalMcpBtn" class="btn" type="button">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>公网 MCP 端点（粘贴到云端网页 AI 自定义 MCP 连接器）</label>
+        <div class="row" style="margin:0">
+          <input id="publicMcpUrl" type="text" readonly placeholder="启动隧道或填写自定义域名后生成" style="flex:1">
+          <button id="copyPublicMcpBtn" class="btn" type="button">复制端点</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>MCP 客户端配置（JSON）</label>
+        <textarea id="clientConfigBox" rows="7" readonly></textarea>
+        <div class="row"><button id="copyConfigBtn" class="btn" type="button">复制配置</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Local API Gateway -->
+  <section id="tab-gateway" class="panel">
+    <div class="card">
+      <h2>接入外部 AI 客户端（OpenAI / Anthropic 兼容）</h2>
+      <p class="muted">在 Cherry Studio、Claude Code、Codex、Antigravity 等工具中填入以下本地网关地址和访问密钥：</p>
+      <div class="field">
+        <label>OpenAI 兼容地址 (Chat Completions / Responses)</label>
+        <div class="row" style="margin:0">
+          <input id="openaiBaseUrl" type="text" readonly style="flex:1">
+          <button id="copyOpenAiBtn" class="btn" type="button">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Anthropic 兼容地址 (/v1/messages)</label>
+        <div class="row" style="margin:0">
+          <input id="anthropicBaseUrl" type="text" readonly style="flex:1">
+          <button id="copyAnthropicBtn" class="btn" type="button">复制</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>本地网关访问密钥 (cmb_...)</label>
+        <div class="row" style="margin:0">
+          <input id="apiKeyInput" type="text" readonly style="flex:1">
+          <button id="copyApiKeyBtn" class="btn" type="button">复制</button>
+          <button id="rotateApiKeyBtn" class="btn" type="button">轮换密钥</button>
+        </div>
+      </div>
+      <div class="row">
+        <label><input id="requireApiKey" type="checkbox"> 强制要求 /v1 接口校验 API Key（推荐开启）</label>
+        <button id="saveSecurityBtn" class="btn primary" type="button" style="margin-left:auto">保存</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: Activity & Diagnostics -->
+  <section id="tab-diag" class="panel">
+    <div class="card">
+      <h2>运行环境诊断</h2>
+      <div class="row">
+        <button id="runDiagBtn" class="btn primary" type="button">运行诊断检查</button>
+        <button id="debugDomBtn" class="btn" type="button">探测 Copilot 页面 DOM</button>
+      </div>
+      <div id="diagList" style="margin-top:8px"></div>
+      <pre id="domDebugOut" hidden></pre>
+    </div>
+    <div class="card">
+      <h2>最近 MCP 工具调用记录</h2>
+      <pre id="activityLog">暂无记录</pre>
+    </div>
+    <div class="card">
+      <h2>最近网关请求日志</h2>
+      <pre id="requestLog">暂无记录</pre>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  const UI_TOKEN = "__UI_TOKEN__";
+  const params = new URLSearchParams(location.search);
+  const theme = params.get("theme");
+  if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
+
+  const $ = (id) => document.getElementById(id);
+  const toast = (msg) => {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    setTimeout(() => el.classList.remove("show"), 2200);
+  };
+
+  async function api(path, opts = {}) {
+    const headers = { "X-UI-Token": UI_TOKEN, ...(opts.headers || {}) };
+    if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+    const res = await fetch(path, { ...opts, headers, cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return data;
+  }
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      $(`tab-${btn.dataset.tab}`).classList.add("active");
+    });
+  });
+
+  async function copyText(val, label) {
+    if (!val) return toast("没有可复制的内容");
+    try {
+      await navigator.clipboard.writeText(val);
+      toast(`已复制${label}`);
+    } catch {
+      toast("复制失败，请手动选择复制");
+    }
+  }
+
+  let latestState = null;
+
+  async function refreshStatus() {
+    try {
+      const data = await api("api/ui/status");
+      latestState = data;
+      $("verBadge").textContent = `v${data.version}`;
+      const b = data.browser || {};
+      if (b.cdpConnected && b.hasCopilotTab && b.page?.hasInput) {
+        $("cdpDot").className = "dot ok";
+        $("cdpStatus").textContent = "已连接 Copilot 聊天页";
+        $("cdpDetail").textContent = `${b.copilotUrl}${b.page?.currentModelText ? ` · 当前模型: ${b.page.currentModelText}` : ""}`;
+      } else if (b.cdpConnected && b.hasCopilotTab && b.page?.isLogin) {
+        $("cdpDot").className = "dot warn";
+        $("cdpStatus").textContent = "等待登录 Microsoft 账号";
+        $("cdpDetail").textContent = b.copilotUrl;
+      } else if (b.cdpConnected) {
+        $("cdpDot").className = "dot warn";
+        $("cdpStatus").textContent = "Chrome CDP 已连接，未打开 Copilot 标签页";
+        $("cdpDetail").textContent = `点击「打开 Copilot 网页」访问 copilot.cloud.microsoft/chat/`;
+      } else {
+        $("cdpDot").className = "dot err";
+        $("cdpStatus").textContent = "未连接 Chrome/Edge CDP";
+        $("cdpDetail").textContent = b.error || "请点击「打开 Copilot 网页」启动带调试端口的浏览器";
+      }
+
+      const m = data.mcp || {};
+      $("svcStatus").textContent = `网关 :${data.port} · MCP :${m.port}`;
+      $("svcDetail").textContent = `已注册 ${m.toolCount || 2} 个 MCP 工具 · 工作区 ${m.workspaceActive ? `已启用 (${m.permissionMode})` : "未启用"}`;
+
+      const cfg = data.config || {};
+      $("bridgeMode").value = cfg.bridgeMode || "dom";
+      $("copilotUrl").value = cfg.copilotUrl || "https://copilot.cloud.microsoft/chat/";
+      $("toolBridge").checked = Boolean(cfg.toolBridge);
+      $("autoApproveTools").checked = Boolean(cfg.autoApproveTools);
+
+      $("workspaceEnabled").checked = Boolean(cfg.workspaceEnabled);
+      $("workspaceDir").value = cfg.workspaceDir || "";
+      $("permissionMode").value = cfg.permissionMode || "safe";
+      $("mcpAuthMode").value = cfg.mcpAuthMode || "url_token";
+      $("customMcpBaseUrl").value = cfg.customMcpBaseUrl || "";
+      $("requireApiKey").checked = Boolean(cfg.requireApiKey);
+
+      const t = data.tunnel || {};
+      $("tunnelDot").className = "dot " + (t.running ? "ok" : "warn");
+      $("tunnelStatus").textContent = t.running
+        ? (t.mode === "custom" ? "自定义域名模式在线" : "Cloudflare 临时隧道在线")
+        : "公网隧道未启动（仅本机可用）";
+      $("tunnelError").textContent = t.error || "";
+      $("localMcpUrl").value = t.localMcpUrl || "";
+      $("publicMcpUrl").value = t.mcpUrl || "";
+      $("clientConfigBox").value = data.clientConfig || "";
+
+      $("openaiBaseUrl").value = `http://127.0.0.1:${data.port}/v1`;
+      $("anthropicBaseUrl").value = `http://127.0.0.1:${data.port}`;
+      $("apiKeyInput").value = cfg.apiKey || "";
+
+      const sel = $("testModel");
+      if (!sel.options.length && Array.isArray(data.models)) {
+        for (const mod of data.models) {
+          const opt = document.createElement("option");
+          opt.value = mod.id;
+          opt.textContent = `${mod.name} (${mod.id})`;
+          sel.appendChild(opt);
+        }
+      }
+
+      $("activityLog").textContent = (data.activity || []).length
+        ? data.activity.map((a) => `[${a.at}] ${a.ok ? "OK" : "ERR"} ${a.tool} (${a.ms}ms) ${a.summary || ""}`).join("\n")
+        : "暂无 MCP 工具调用记录";
+      $("requestLog").textContent = (data.logs || []).length
+        ? data.logs.map((l) => `[${l.at}] ${l.status} ${l.path} model=${l.model || "-"} ${l.ms || 0}ms ${l.error || ""}`).join("\n")
+        : "暂无网关请求日志";
+    } catch (err) {
+      toast("刷新失败: " + err.message);
+    }
+  }
+
+  $("refreshBtn").addEventListener("click", refreshStatus);
+
+  $("launchBrowserBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/launch-browser", { method: "POST", body: "{}" });
+      toast("已启动浏览器并打开 Copilot");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("saveBridgeBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/config", {
+        method: "POST",
+        body: JSON.stringify({
+          bridgeMode: $("bridgeMode").value,
+          copilotUrl: $("copilotUrl").value,
+          toolBridge: $("toolBridge").checked,
+          autoApproveTools: $("autoApproveTools").checked,
+        }),
+      });
+      toast("桥接设置已保存");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("saveWorkspaceBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/config", {
+        method: "POST",
+        body: JSON.stringify({
+          workspaceEnabled: $("workspaceEnabled").checked,
+          workspaceDir: $("workspaceDir").value,
+          permissionMode: $("permissionMode").value,
+          mcpAuthMode: $("mcpAuthMode").value,
+          customMcpBaseUrl: $("customMcpBaseUrl").value,
+        }),
+      });
+      toast("工作区设置已保存");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("saveSecurityBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/config", {
+        method: "POST",
+        body: JSON.stringify({ requireApiKey: $("requireApiKey").checked }),
+      });
+      toast("安全设置已保存");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("startTunnelBtn").addEventListener("click", async () => {
+    $("startTunnelBtn").disabled = true;
+    try {
+      const r = await api("api/ui/tunnel/start", { method: "POST", body: "{}" });
+      toast(r.tunnel?.running ? "隧道已启动" : (r.tunnel?.error || "隧道启动失败"));
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      $("startTunnelBtn").disabled = false;
+    }
+  });
+
+  $("stopTunnelBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/tunnel/stop", { method: "POST", body: "{}" });
+      toast("隧道已停止");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("rotateMcpKeyBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/rotate-mcp-key", { method: "POST", body: "{}" });
+      toast("已轮换 MCP 令牌");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("rotateApiKeyBtn").addEventListener("click", async () => {
+    try {
+      await api("api/ui/rotate-api-key", { method: "POST", body: "{}" });
+      toast("已轮换 API Key");
+      await refreshStatus();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("copyLocalMcpBtn").addEventListener("click", () => copyText($("localMcpUrl").value, "本机 MCP 端点"));
+  $("copyPublicMcpBtn").addEventListener("click", () => copyText($("publicMcpUrl").value, "公网 MCP 端点"));
+  $("copyConfigBtn").addEventListener("click", () => copyText($("clientConfigBox").value, "客户端配置"));
+  $("copyOpenAiBtn").addEventListener("click", () => copyText($("openaiBaseUrl").value, "OpenAI 地址"));
+  $("copyAnthropicBtn").addEventListener("click", () => copyText($("anthropicBaseUrl").value, "Anthropic 地址"));
+  $("copyApiKeyBtn").addEventListener("click", () => copyText($("apiKeyInput").value, "API Key"));
+
+  $("testChatBtn").addEventListener("click", async () => {
+    const out = $("testOutput");
+    out.hidden = false;
+    out.textContent = "正在通过 Copilot 网页发送测试请求…";
+    $("testChatBtn").disabled = true;
+    try {
+      const r = await api("api/ui/test-chat", {
+        method: "POST",
+        body: JSON.stringify({ model: $("testModel").value, prompt: $("testPrompt").value }),
+      });
+      out.textContent = `[${r.mode} · ${r.ms}ms]\n${r.text}`;
+      await refreshStatus();
+    } catch (err) {
+      out.textContent = `测试失败: ${err.message}`;
+    } finally {
+      $("testChatBtn").disabled = false;
+    }
+  });
+
+  $("runDiagBtn").addEventListener("click", async () => {
+    try {
+      const r = await api("api/ui/diagnostics");
+      $("diagList").innerHTML = (r.checks || [])
+        .map((c) => `<div class="check-item"><span><span class="dot ${c.ok ? "ok" : "warn"}" style="display:inline-block;margin-right:8px"></span>${c.label}</span><span class="muted">${c.detail}</span></div>`)
+        .join("");
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $("debugDomBtn").addEventListener("click", async () => {
+    const out = $("domDebugOut");
+    out.hidden = false;
+    try {
+      const r = await api("api/ui/debug-dom");
+      out.textContent = JSON.stringify(r, null, 2);
+    } catch (err) {
+      out.textContent = err.message;
+    }
+  });
+
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

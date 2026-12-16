@@ -1,0 +1,108 @@
+{
+  "name": "copilot-mcp-bridge",
+  "version": "0.1.0",
+  "description": "Unofficial Magpie plugin bridging Microsoft 365 Copilot Web (copilot.cloud.microsoft/chat) to OpenAI/Anthropic APIs over Chromium CDP, with an optional Coding Tools MCP workspace server and Cloudflare Tunnel console.",
+  "type": "module",
+  "main": "./opencode.mjs",
+  "exports": {
+    "./server": "./opencode.mjs",
+    ".": "./index.mjs"
+  },
+  "files": [
+    "package.json",
+    "README.md",
+    "opencode.mjs",
+    "index.mjs",
+    "server.mjs",
+    "lib",
+    "page",
+    "panel",
+    "ui",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/copilot-mcp-bridge.test.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "magpie": ">=0.1.1340"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-plugin",
+    "copilot",
+    "microsoft-copilot",
+    "m365-copilot",
+    "copilot-mcp-bridge",
+    "coding-tools-mcp",
+    "mcp"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "name": "Copilot MCP Bridge",
+    "summary": {
+      "en": "Unofficial Microsoft 365 Copilot Web (copilot.cloud.microsoft/chat) bridge (account risk is your own). Drives your real Chrome Copilot tab over Chromium CDP to expose OpenAI and Anthropic APIs on 127.0.0.1:14330 (Host/Origin checks, cmb_ API key on /v1, per-start UI token; never reads magpie's logins), and includes an optional Streamable HTTP MCP server on 127.0.0.1:14331 (off by default for workspace tools & public tunnels) supporting both sandboxed prompt relay (read_inbox/write_outbox) and Coding Tools MCP workspace access (Safe/Trusted modes, Bearer / URL token / Path token / Basic auth, Cloudflare Quick Tunnel or custom HTTPS URL).",
+      "zh": "非官方 Microsoft 365 Copilot 网页端（copilot.cloud.microsoft/chat）桥接插件（账号风险自负）。通过 Chromium CDP 驱动本机真实 Chrome 的 Copilot 标签页，在 127.0.0.1:14330 提供 OpenAI/Anthropic 本地网关与 Magpie 侧边栏控制台（校验 Host/Origin，/v1 默认需 cmb_ 访问密钥，界面接口校验每次启动 token，不读取 magpie 登录库）；内置 127.0.0.1:14331 可选 Streamable HTTP MCP 服务（工作区工具与公网隧道默认关闭），同时支持沙箱提示词收发（read_inbox/write_outbox）与 Coding Tools MCP 风格本地工作区托管（Safe/Trusted 权限模式，支持 URL 令牌 / 路径令牌 / Bearer / Basic 认证及 Cloudflare 临时隧道或自定义域名）。"
+    },
+    "page": {
+      "title": "Copilot MCP Bridge",
+      "titles": {
+        "en": "Copilot MCP Bridge",
+        "zh": "Copilot MCP Bridge"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.png",
+      "service": {
+        "port": 14330,
+        "option": "port"
+      },
+      "keepAlive": true
+    },
+    "panels": [
+      {
+        "slot": "provider",
+        "title": "Copilot MCP Bridge",
+        "titles": {
+          "en": "Copilot MCP Bridge Status",
+          "zh": "Copilot MCP Bridge 状态"
+        },
+        "file": "panel/index.html"
+      }
+    ],
+    "actions": [
+      {
+        "id": "open-console",
+        "menu": "provider",
+        "title": "Copilot MCP Console",
+        "titles": {
+          "en": "Open Copilot MCP Console",
+          "zh": "打开 Copilot MCP 控制台"
+        }
+      }
+    ],
+    "permissions": [
+      "providers:list"
+    ],
+    "options": {
+      "port": 14330,
+      "mcp_port": 14331,
+      "cdp_port": 29229
+    },
+    "icon": "https://raw.githubusercontent.com/DaBinBinah/Copilot-MCP-bridge/main/page/icon.png"
+  },
+  "author": "DaBinBinah",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DaBinBinah/Copilot-MCP-bridge.git"
+  },
+  "homepage": "https://github.com/DaBinBinah/Copilot-MCP-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/DaBinBinah/Copilot-MCP-bridge/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
