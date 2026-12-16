@@ -150,7 +150,9 @@ function parseRemoteAuthKey(rawKey) {
 
 export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
   const magpie = input?.magpie
-  watchLocalService(magpie, options)
+  if (magpie || options?.localProxy === true || options?.local_proxy === true) {
+    watchLocalService(magpie, options)
+  }
 
   return {
     auth: {
