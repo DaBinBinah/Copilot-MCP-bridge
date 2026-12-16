@@ -1,5 +1,5 @@
 (async () => {
-  const DEFAULT_PORT = 14330
+  const DEFAULT_PORT = 14332
   const bar = document.getElementById("bar")
   const msg = document.getElementById("msg")
   const hint = document.getElementById("hint")

@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process"
 import * as pluginModule from "../index.mjs"
 import * as opencodeModule from "../opencode.mjs"
 import { startServer } from "../server.mjs"
+import { DEFAULT_LOCAL_PORT, PACKAGE_VERSION } from "../lib/constants.mjs"
 import { StateStore } from "../lib/store.mjs"
 import { ToolCallStreamSplitter, extractToolCallsFromText } from "../lib/tool-bridge.mjs"
 import { buildClientConfig, formatMcpEndpoint } from "../lib/tunnel.mjs"
@@ -49,6 +50,11 @@ test("1. Export contract & Magpie plugin metadata", async () => {
 
   const hooks = await pluginModule.CopilotMcpBridgePlugin({}, { local_proxy: false })
   assert.equal(hooks.auth.provider, "copilot-mcp-bridge")
+  const manifest = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+  assert.equal(manifest.version, PACKAGE_VERSION)
+  assert.equal(manifest.magpie.page.service.port, DEFAULT_LOCAL_PORT)
+  assert.equal(manifest.magpie.options.port, DEFAULT_LOCAL_PORT)
+  assert.equal(hooks.auth.options.find(opt => opt.key === "port").default, DEFAULT_LOCAL_PORT)
 
   // Every option key must match Magpie's OPTION_KEY regex
   for (const opt of hooks.auth.options) {

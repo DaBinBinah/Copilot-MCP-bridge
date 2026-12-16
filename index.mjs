@@ -169,7 +169,7 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
           key: "port",
           type: "number",
           label: "Local Port",
-          description: "Loopback port for the local gateway and console (default 14330)",
+          description: `Loopback port for the local gateway and console (default ${DEFAULT_LOCAL_PORT})`,
           default: DEFAULT_LOCAL_PORT,
         },
         {
