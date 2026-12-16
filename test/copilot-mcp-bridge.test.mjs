@@ -493,3 +493,75 @@ test("6. Tunnel endpoint & client config formatting + local_proxy toggle", async
   }
   assert.equal(down, true, "local gateway must stop when local_proxy=false")
 })
+
+test("7. local_proxy=false serializes concurrent requests via shared module-level driver", async () => {
+  const prevDir = process.env.COPILOT_MCP_BRIDGE_DIR
+  const dataDir = makeTempDir()
+  process.env.COPILOT_MCP_BRIDGE_DIR = dataDir
+
+  let inflight = 0
+  let maxInflight = 0
+  const events = []
+
+  const fakeCdp = http.createServer((req, res) => {
+    if (req.url === "/json/list") {
+      inflight++
+      if (inflight > maxInflight) maxInflight = inflight
+      events.push({ type: "start", t: Date.now() })
+      setTimeout(() => {
+        events.push({ type: "end", t: Date.now() })
+        inflight--
+        res.writeHead(200, { "Content-Type": "application/json" })
+        // Return empty list so driver fails fast after /json/list without launching Chrome
+        res.end("[]")
+      }, 60)
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+
+  await new Promise((resolve) => fakeCdp.listen(0, "127.0.0.1", resolve))
+  const cdpPort = fakeCdp.address().port
+
+  try {
+    const store = new StateStore(dataDir)
+    store.update({ cdpUrl: `http://127.0.0.1:${cdpPort}`, autoLaunchBrowser: false })
+
+    const hooks = await pluginModule.CopilotMcpBridgePlugin(
+      {
+        magpie: {
+          option(_id, key) {
+            if (key === "local_proxy") return false
+            return undefined
+          },
+        },
+      },
+      { localProxy: false },
+    )
+    const loader = await hooks.auth.loader(async () => ({ key: "local" }))
+    const makeReq = () =>
+      loader.fetch("https://copilot-mcp-bridge.local/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "copilot-web-auto",
+          stream: false,
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      })
+
+    const [r1, r2] = await Promise.all([makeReq(), makeReq()])
+    assert.ok(r1.status >= 400 && r2.status >= 400)
+    assert.equal(maxInflight, 1, `concurrent requests must serialize (maxInflight=${maxInflight})`)
+    assert.ok(events.length >= 4, "both requests should hit fake CDP")
+    assert.equal(events[0].type, "start")
+    assert.equal(events[1].type, "end")
+    assert.equal(events[2].type, "start")
+  } finally {
+    await new Promise((resolve) => fakeCdp.close(resolve))
+    if (prevDir === undefined) delete process.env.COPILOT_MCP_BRIDGE_DIR
+    else process.env.COPILOT_MCP_BRIDGE_DIR = prevDir
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})
