@@ -79,6 +79,18 @@ test("1. Export contract & Magpie plugin metadata", async () => {
   assert.equal(loginRes.key, "local")
 })
 
+test("Standalone upgrades migrate the legacy gateway default without resetting custom ports or keys", () => {
+  const dir = makeTempDir()
+  const store = new StateStore(dir)
+  const before = store.get()
+  store.update({ port: 14330 })
+  const migrated = new StateStore(dir)
+  assert.equal(migrated.get().port, DEFAULT_LOCAL_PORT)
+  assert.ok(migrated.get().apiKey === before.apiKey && migrated.get().mcpKey === before.mcpKey)
+  migrated.update({ port: 24567 })
+  assert.equal(new StateStore(dir).get().port, 24567)
+})
+
 test("2. Gateway security checks (Host, Origin, Content-Type, API key, /health redaction, non-loopback refusal)", async () => {
   const dataDir = makeTempDir("cmb-sec-")
   const fakeDriver = {
