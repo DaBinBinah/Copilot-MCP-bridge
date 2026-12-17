@@ -604,7 +604,7 @@
     }
   }
 
-  async function refreshStatus({ silent = false } = {}) {
+  async function refreshStatus({ silent = false, syncForms = !silent } = {}) {
     try {
       const data = await api("api/ui/status");
       latestState = data;
@@ -612,17 +612,19 @@
       renderMainStatus(data);
 
       const cfg = data.config || {};
-      $("bridgeMode").value = cfg.bridgeMode || "dom";
-      $("copilotUrl").value = cfg.copilotUrl || "https://copilot.cloud.microsoft/chat/";
-      $("toolBridge").checked = Boolean(cfg.toolBridge);
-      $("autoApproveTools").checked = Boolean(cfg.autoApproveTools);
+      if (syncForms) {
+        $("bridgeMode").value = cfg.bridgeMode || "dom";
+        $("copilotUrl").value = cfg.copilotUrl || "https://copilot.cloud.microsoft/chat/";
+        $("toolBridge").checked = Boolean(cfg.toolBridge);
+        $("autoApproveTools").checked = Boolean(cfg.autoApproveTools);
 
-      $("workspaceEnabled").checked = Boolean(cfg.workspaceEnabled);
-      $("workspaceDir").value = cfg.workspaceDir || "";
-      $("permissionMode").value = cfg.permissionMode || "safe";
-      $("mcpAuthMode").value = cfg.mcpAuthMode || "url_token";
-      $("customMcpBaseUrl").value = cfg.customMcpBaseUrl || "";
-      $("requireApiKey").checked = Boolean(cfg.requireApiKey);
+        $("workspaceEnabled").checked = Boolean(cfg.workspaceEnabled);
+        $("workspaceDir").value = cfg.workspaceDir || "";
+        $("permissionMode").value = cfg.permissionMode || "safe";
+        $("mcpAuthMode").value = cfg.mcpAuthMode || "url_token";
+        $("customMcpBaseUrl").value = cfg.customMcpBaseUrl || "";
+        $("requireApiKey").checked = Boolean(cfg.requireApiKey);
+      }
 
       const t = data.tunnel || {};
       $("tunnelDot").className = "dot " + (t.running ? "ok" : "warn");
