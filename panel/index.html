@@ -40,11 +40,11 @@
         <div id="sub" class="sub">正在检测本地网关与 MCP 服务…</div>
       </div>
     </div>
-    <a id="open" class="btn" href="http://127.0.0.1:14330/" target="_blank" rel="noopener">控制台</a>
+    <a id="open" class="btn" href="http://127.0.0.1:14332/" target="_blank" rel="noopener">控制台</a>
   </div>
   <script>
     const params = new URLSearchParams(location.search);
-    const port = Number(params.get("port")) || 14330;
+    const port = Number(params.get("port")) || 14332;
     const base = "http://127.0.0.1:" + port;
     document.getElementById("open").href = base + "/";
     async function refresh() {

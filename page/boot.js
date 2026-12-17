@@ -1,5 +1,5 @@
 (async () => {
-  const DEFAULT_PORT = 14330
+  const DEFAULT_PORT = 14332
   const bar = document.getElementById("bar")
   const msg = document.getElementById("msg")
   const hint = document.getElementById("hint")
@@ -52,7 +52,7 @@
   } catch {}
 
   const serviceBase = service ? (service.endsWith("/") ? service : `${service}/`) : ""
-  let target = service || `http://127.0.0.1:${port}/`
+  let target = serviceBase || `http://127.0.0.1:${port}/`
   try {
     const u = new URL(target, location.href)
     u.searchParams.set("lang", lang)

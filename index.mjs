@@ -169,7 +169,7 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
           key: "port",
           type: "number",
           label: "Local Port",
-          description: "Loopback port for the local gateway and console (default 14330)",
+          description: `Loopback port for the local gateway and console (default ${DEFAULT_LOCAL_PORT})`,
           default: DEFAULT_LOCAL_PORT,
         },
         {
@@ -202,12 +202,12 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
       methods: [
         {
           type: "api",
-          label: "Local Microsoft 365 Copilot Browser (CDP + MCP)",
+          label: "一键启用本地 Microsoft 365 Copilot（默认已自动配置）",
           prompts: [
             {
               type: "text",
               key: "key",
-              message: 'Enter "local" to use your local Chrome/Edge copilot.cloud.microsoft/chat session (or paste a remote gateway URL)',
+              message: '直接回车或输入 "local" 即可启用本地 Copilot（如需连接远程网关，粘贴其地址）',
               placeholder: "local",
             },
           ],
@@ -328,11 +328,24 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
                 ? parseResponsesRequest(body)
                 : parseChatRequest(body)
 
-            const effectiveBridgeMode = String(bridgeModeOption || activeStore?.get?.().bridgeMode || "dom")
+            const currentState = !localProxyEnabled && activeStore?.reload
+              ? activeStore.reload()
+              : activeStore?.get?.()
+            if (currentState?.enabled === false) {
+              return buildProtocolErrorResponse(
+                isMessages ? "anthropic" : isResponses ? "responses" : "chat",
+                Object.assign(new Error("Copilot MCP Bridge is paused. Enable it in the sidebar console."), {
+                  httpStatus: 503,
+                  code: "service_paused",
+                }),
+              )
+            }
+
+            const effectiveBridgeMode = String(bridgeModeOption || currentState?.bridgeMode || "dom")
             return executeProtocolRequest(parsed, activeDriver, {
               mode: localProxyEnabled ? effectiveBridgeMode : "dom",
               toolBridge,
-              timeoutMs: activeStore?.get?.().timeoutMs,
+              timeoutMs: currentState?.timeoutMs,
               signal,
               onComplete({ model, usage }) {
                 if (usage && typeof magpie?.usage === "function") {

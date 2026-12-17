@@ -166,7 +166,20 @@ export async function startServer({
   }
 
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || "/", `http://${DEFAULT_LOCAL_HOST}:${actualPort}`)
+    const baseOrigin = `http://${DEFAULT_LOCAL_HOST}:${actualPort}`
+    const rawUrl = String(req.url || "/")
+    if (rawUrl.startsWith("//")) {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
+    let urlObj
+    try {
+      urlObj = new URL(rawUrl, baseOrigin)
+    } catch {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
+    if (urlObj.origin !== baseOrigin) {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
     const pathname = urlObj.pathname
 
     // Host header DNS-rebinding protection on loopback
@@ -305,6 +318,7 @@ export async function startServer({
         try {
           const body = JSON.parse((await readReqBody(req)) || "{}")
           const patch = {}
+          if (typeof body.enabled === "boolean") patch.enabled = body.enabled
           if (typeof body.copilotUrl === "string" && body.copilotUrl.trim()) patch.copilotUrl = body.copilotUrl.trim()
           if (typeof body.cdpUrl === "string" && body.cdpUrl.trim()) patch.cdpUrl = body.cdpUrl.trim()
           if (typeof body.customMcpBaseUrl === "string") patch.customMcpBaseUrl = body.customMcpBaseUrl.trim()
@@ -395,14 +409,23 @@ export async function startServer({
 
       if (pathname === "/api/ui/test-chat" && req.method === "POST") {
         try {
+          const state = store.get()
+          if (state.enabled === false) {
+            return sendJson(
+              res,
+              503,
+              { error: { message: "Copilot MCP Bridge is paused. Enable it in the sidebar console.", type: "service_paused" } },
+              cors,
+            )
+          }
           const body = JSON.parse((await readReqBody(req)) || "{}")
           const prompt = String(body.prompt || "Say OK in 3 words.").trim()
           const model = String(body.model || DEFAULT_MODELS[0].id)
           const started = Date.now()
           const result = await activeDriver.ask(prompt, {
             model,
-            mode: store.get().bridgeMode,
-            timeoutMs: store.get().timeoutMs,
+            mode: state.bridgeMode,
+            timeoutMs: state.timeoutMs,
           })
           const ms = Date.now() - started
           pushLog({ path: "/api/ui/test-chat", model, status: 200, ms, mode: result.mode })
@@ -448,6 +471,16 @@ export async function startServer({
               ? parseResponsesRequest(body)
               : parseChatRequest(body)
         const state = store.get()
+        if (state.enabled === false) {
+          const pausedRes = buildProtocolErrorResponse(
+            parsed.protocol,
+            Object.assign(new Error("Copilot MCP Bridge is paused. Enable it in the sidebar console."), {
+              httpStatus: 503,
+              code: "service_paused",
+            }),
+          )
+          return pipeWebResponse(res, pausedRes, cors)
+        }
         const started = Date.now()
         const webRes = await executeProtocolRequest(parsed, activeDriver, {
           mode: state.bridgeMode,

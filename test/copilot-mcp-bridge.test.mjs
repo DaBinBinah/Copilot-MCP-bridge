@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process"
 import * as pluginModule from "../index.mjs"
 import * as opencodeModule from "../opencode.mjs"
 import { startServer } from "../server.mjs"
+import { DEFAULT_LOCAL_PORT, PACKAGE_VERSION } from "../lib/constants.mjs"
 import { StateStore } from "../lib/store.mjs"
 import { ToolCallStreamSplitter, extractToolCallsFromText } from "../lib/tool-bridge.mjs"
 import { buildClientConfig, formatMcpEndpoint } from "../lib/tunnel.mjs"
@@ -49,6 +50,11 @@ test("1. Export contract & Magpie plugin metadata", async () => {
 
   const hooks = await pluginModule.CopilotMcpBridgePlugin({}, { local_proxy: false })
   assert.equal(hooks.auth.provider, "copilot-mcp-bridge")
+  const manifest = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+  assert.equal(manifest.version, PACKAGE_VERSION)
+  assert.equal(manifest.magpie.page.service.port, DEFAULT_LOCAL_PORT)
+  assert.equal(manifest.magpie.options.port, DEFAULT_LOCAL_PORT)
+  assert.equal(hooks.auth.options.find(opt => opt.key === "port").default, DEFAULT_LOCAL_PORT)
 
   // Every option key must match Magpie's OPTION_KEY regex
   for (const opt of hooks.auth.options) {
@@ -71,6 +77,18 @@ test("1. Export contract & Magpie plugin metadata", async () => {
   const loginRes = await hooks.auth.methods[0].callback({ key: "local" })
   assert.equal(loginRes.type, "success")
   assert.equal(loginRes.key, "local")
+})
+
+test("Standalone upgrades migrate the legacy gateway default without resetting custom ports or keys", () => {
+  const dir = makeTempDir()
+  const store = new StateStore(dir)
+  const before = store.get()
+  store.update({ port: 14330 })
+  const migrated = new StateStore(dir)
+  assert.equal(migrated.get().port, DEFAULT_LOCAL_PORT)
+  assert.ok(migrated.get().apiKey === before.apiKey && migrated.get().mcpKey === before.mcpKey)
+  migrated.update({ port: 24567 })
+  assert.equal(new StateStore(dir).get().port, 24567)
 })
 
 test("2. Gateway security checks (Host, Origin, Content-Type, API key, /health redaction, non-loopback refusal)", async () => {
@@ -562,6 +580,94 @@ test("7. local_proxy=false serializes concurrent requests via shared module-leve
     await new Promise((resolve) => fakeCdp.close(resolve))
     if (prevDir === undefined) delete process.env.COPILOT_MCP_BRIDGE_DIR
     else process.env.COPILOT_MCP_BRIDGE_DIR = prevDir
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test("8. Enable/disable toggle pauses /v1 requests and boot/UI handle trailing-slash proxy paths", async () => {
+  const dataDir = makeTempDir("cmb-toggle-")
+  const fakeDriver = {
+    getStatus: async () => ({ cdpConnected: true, hasCopilotTab: true, page: { hasInput: true } }),
+    inspectDom: async () => ({ ok: true }),
+    ask: async () => ({ text: "Ready", mode: "dom" }),
+  }
+  const svc = await startServer({ port: 0, mcpPort: 0, dataDir, driver: fakeDriver })
+  try {
+    const apiKey = svc.store.get().apiKey
+    const uiToken = svc.store.uiToken
+
+    const pauseRes = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/config",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(pauseRes.status, 200)
+    assert.equal(pauseRes.json.config.enabled, false)
+
+    const pausedChat = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(pausedChat.status, 503)
+
+    const pausedAnthropic = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/messages",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(pausedAnthropic.status, 503)
+    assert.equal(pausedAnthropic.json.type, "error")
+
+    const pausedQuickTest = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/test-chat",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ model: "copilot-web-auto", prompt: "hi" }),
+    })
+    assert.equal(pausedQuickTest.status, 503)
+
+    const peerStore = new StateStore(dataDir)
+    assert.equal(peerStore.get().enabled, false)
+
+    const badProtoRel = await rawHttpRequest({ port: svc.port, reqPath: "//attacker.example/" })
+    assert.ok(badProtoRel.status === 400 || badProtoRel.status === 404)
+    assert.ok(!badProtoRel.text.includes(uiToken))
+
+    const resumeRes = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/config",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ enabled: true }),
+    })
+    assert.equal(resumeRes.status, 200)
+    assert.equal(peerStore.reload().enabled, true)
+
+    const okChat = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(okChat.status, 200)
+
+    const bootSrc = fs.readFileSync(new URL("../page/boot.js", import.meta.url), "utf8")
+    assert.match(bootSrc, /let target = serviceBase \|\|/)
+    const uiHtml = await rawHttpRequest({ port: svc.port, reqPath: "/" })
+    assert.equal(uiHtml.status, 200)
+    assert.match(uiHtml.text, /const apiBase =/)
+    assert.match(uiHtml.text, /一键启用/)
+  } finally {
+    await svc.stop()
     fs.rmSync(dataDir, { recursive: true, force: true })
   }
 })
