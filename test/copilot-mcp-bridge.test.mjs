@@ -583,3 +583,64 @@ test("7. local_proxy=false serializes concurrent requests via shared module-leve
     fs.rmSync(dataDir, { recursive: true, force: true })
   }
 })
+
+test("8. Enable/disable toggle pauses /v1 requests and boot/UI handle trailing-slash proxy paths", async () => {
+  const dataDir = makeTempDir("cmb-toggle-")
+  const fakeDriver = {
+    getStatus: async () => ({ cdpConnected: true, hasCopilotTab: true, page: { hasInput: true } }),
+    inspectDom: async () => ({ ok: true }),
+    ask: async () => ({ text: "Ready", mode: "dom" }),
+  }
+  const svc = await startServer({ port: 0, mcpPort: 0, dataDir, driver: fakeDriver })
+  try {
+    const apiKey = svc.store.get().apiKey
+    const uiToken = svc.store.uiToken
+
+    const pauseRes = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/config",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ enabled: false }),
+    })
+    assert.equal(pauseRes.status, 200)
+    assert.equal(pauseRes.json.config.enabled, false)
+
+    const pausedChat = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(pausedChat.status, 503)
+
+    const resumeRes = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/config",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ enabled: true }),
+    })
+    assert.equal(resumeRes.status, 200)
+
+    const okChat = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/chat/completions",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(okChat.status, 200)
+
+    const bootSrc = fs.readFileSync(new URL("../page/boot.js", import.meta.url), "utf8")
+    assert.match(bootSrc, /let target = serviceBase \|\|/)
+    const uiHtml = await rawHttpRequest({ port: svc.port, reqPath: "/" })
+    assert.equal(uiHtml.status, 200)
+    assert.match(uiHtml.text, /const apiBase =/)
+    assert.match(uiHtml.text, /一键启用/)
+  } finally {
+    await svc.stop()
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})

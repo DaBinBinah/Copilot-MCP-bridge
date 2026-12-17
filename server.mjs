@@ -305,6 +305,7 @@ export async function startServer({
         try {
           const body = JSON.parse((await readReqBody(req)) || "{}")
           const patch = {}
+          if (typeof body.enabled === "boolean") patch.enabled = body.enabled
           if (typeof body.copilotUrl === "string" && body.copilotUrl.trim()) patch.copilotUrl = body.copilotUrl.trim()
           if (typeof body.cdpUrl === "string" && body.cdpUrl.trim()) patch.cdpUrl = body.cdpUrl.trim()
           if (typeof body.customMcpBaseUrl === "string") patch.customMcpBaseUrl = body.customMcpBaseUrl.trim()
@@ -448,6 +449,14 @@ export async function startServer({
               ? parseResponsesRequest(body)
               : parseChatRequest(body)
         const state = store.get()
+        if (state.enabled === false) {
+          return sendJson(
+            res,
+            503,
+            { error: { message: "Copilot MCP Bridge is paused. Enable it in the sidebar console.", type: "service_paused" } },
+            cors,
+          )
+        }
         const started = Date.now()
         const webRes = await executeProtocolRequest(parsed, activeDriver, {
           mode: state.bridgeMode,

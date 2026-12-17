@@ -202,12 +202,12 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
       methods: [
         {
           type: "api",
-          label: "Local Microsoft 365 Copilot Browser (CDP + MCP)",
+          label: "一键启用本地 Microsoft 365 Copilot（默认已自动配置）",
           prompts: [
             {
               type: "text",
               key: "key",
-              message: 'Enter "local" to use your local Chrome/Edge copilot.cloud.microsoft/chat session (or paste a remote gateway URL)',
+              message: '直接回车或输入 "local" 即可启用本地 Copilot（如需连接远程网关，粘贴其地址）',
               placeholder: "local",
             },
           ],
@@ -327,6 +327,16 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
               : isResponses
                 ? parseResponsesRequest(body)
                 : parseChatRequest(body)
+
+            if (activeStore?.get?.().enabled === false) {
+              return buildProtocolErrorResponse(
+                isMessages ? "anthropic" : isResponses ? "responses" : "chat",
+                Object.assign(new Error("Copilot MCP Bridge is paused. Enable it in the sidebar console."), {
+                  httpStatus: 503,
+                  code: "service_paused",
+                }),
+              )
+            }
 
             const effectiveBridgeMode = String(bridgeModeOption || activeStore?.get?.().bridgeMode || "dom")
             return executeProtocolRequest(parsed, activeDriver, {
