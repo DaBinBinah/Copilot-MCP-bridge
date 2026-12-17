@@ -409,14 +409,23 @@ export async function startServer({
 
       if (pathname === "/api/ui/test-chat" && req.method === "POST") {
         try {
+          const state = store.get()
+          if (state.enabled === false) {
+            return sendJson(
+              res,
+              503,
+              { error: { message: "Copilot MCP Bridge is paused. Enable it in the sidebar console.", type: "service_paused" } },
+              cors,
+            )
+          }
           const body = JSON.parse((await readReqBody(req)) || "{}")
           const prompt = String(body.prompt || "Say OK in 3 words.").trim()
           const model = String(body.model || DEFAULT_MODELS[0].id)
           const started = Date.now()
           const result = await activeDriver.ask(prompt, {
             model,
-            mode: store.get().bridgeMode,
-            timeoutMs: store.get().timeoutMs,
+            mode: state.bridgeMode,
+            timeoutMs: state.timeoutMs,
           })
           const ms = Date.now() - started
           pushLog({ path: "/api/ui/test-chat", model, status: 200, ms, mode: result.mode })

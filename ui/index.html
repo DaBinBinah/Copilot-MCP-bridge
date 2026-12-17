@@ -563,6 +563,7 @@
     $("enabledSwitch").classList.toggle("off", !enabled);
     $("enabledLabel").textContent = enabled ? "已启用" : "已停用";
     $("addrText").textContent = `127.0.0.1:${data.port}`;
+    $("testChatBtn").disabled = !enabled;
 
     if (!enabled) {
       $("statusDot").className = "dot";
