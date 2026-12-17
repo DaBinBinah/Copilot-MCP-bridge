@@ -472,12 +472,14 @@ export async function startServer({
               : parseChatRequest(body)
         const state = store.get()
         if (state.enabled === false) {
-          return sendJson(
-            res,
-            503,
-            { error: { message: "Copilot MCP Bridge is paused. Enable it in the sidebar console.", type: "service_paused" } },
-            cors,
+          const pausedRes = buildProtocolErrorResponse(
+            parsed.protocol,
+            Object.assign(new Error("Copilot MCP Bridge is paused. Enable it in the sidebar console."), {
+              httpStatus: 503,
+              code: "service_paused",
+            }),
           )
+          return pipeWebResponse(res, pausedRes, cors)
         }
         const started = Date.now()
         const webRes = await executeProtocolRequest(parsed, activeDriver, {
