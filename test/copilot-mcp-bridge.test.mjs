@@ -615,6 +615,32 @@ test("8. Enable/disable toggle pauses /v1 requests and boot/UI handle trailing-s
     })
     assert.equal(pausedChat.status, 503)
 
+    const pausedAnthropic = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/v1/messages",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: "copilot-web-auto", messages: [{ role: "user", content: "hi" }] }),
+    })
+    assert.equal(pausedAnthropic.status, 503)
+    assert.equal(pausedAnthropic.json.type, "error")
+
+    const pausedQuickTest = await rawHttpRequest({
+      port: svc.port,
+      method: "POST",
+      reqPath: "/api/ui/test-chat",
+      headers: { "Content-Type": "application/json", "X-UI-Token": uiToken },
+      body: JSON.stringify({ model: "copilot-web-auto", prompt: "hi" }),
+    })
+    assert.equal(pausedQuickTest.status, 503)
+
+    const peerStore = new StateStore(dataDir)
+    assert.equal(peerStore.get().enabled, false)
+
+    const badProtoRel = await rawHttpRequest({ port: svc.port, reqPath: "//attacker.example/" })
+    assert.ok(badProtoRel.status === 400 || badProtoRel.status === 404)
+    assert.ok(!badProtoRel.text.includes(uiToken))
+
     const resumeRes = await rawHttpRequest({
       port: svc.port,
       method: "POST",
@@ -623,6 +649,7 @@ test("8. Enable/disable toggle pauses /v1 requests and boot/UI handle trailing-s
       body: JSON.stringify({ enabled: true }),
     })
     assert.equal(resumeRes.status, 200)
+    assert.equal(peerStore.reload().enabled, true)
 
     const okChat = await rawHttpRequest({
       port: svc.port,
