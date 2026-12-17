@@ -166,7 +166,20 @@ export async function startServer({
   }
 
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || "/", `http://${DEFAULT_LOCAL_HOST}:${actualPort}`)
+    const baseOrigin = `http://${DEFAULT_LOCAL_HOST}:${actualPort}`
+    const rawUrl = String(req.url || "/")
+    if (rawUrl.startsWith("//")) {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
+    let urlObj
+    try {
+      urlObj = new URL(rawUrl, baseOrigin)
+    } catch {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
+    if (urlObj.origin !== baseOrigin) {
+      return sendJson(res, 400, { error: { message: "Invalid request URL", type: "invalid_request_error" } })
+    }
     const pathname = urlObj.pathname
 
     // Host header DNS-rebinding protection on loopback

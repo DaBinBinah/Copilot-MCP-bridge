@@ -482,9 +482,9 @@
   const theme = params.get("theme");
   if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
 
-  // Resolve API base safely even when served under Magpie's proxy without a trailing slash
+  // Resolve API base safely (same-origin only) even when served under Magpie's proxy without a trailing slash
   const apiBase = (() => {
-    const p = location.pathname || "/";
+    const p = "/" + String(location.pathname || "/").replace(/^\/+/, "");
     if (p.endsWith("/")) return p;
     if (p.endsWith("/index.html")) return p.slice(0, -10);
     return `${p}/`;
@@ -502,9 +502,11 @@
 
   async function api(path, opts = {}) {
     const clean = String(path || "").replace(/^\/+/, "");
+    const targetUrl = new URL(clean, `${location.origin}${apiBase}`);
+    if (targetUrl.origin !== location.origin) throw new Error("Cross-origin API request blocked");
     const headers = { "X-UI-Token": UI_TOKEN, ...(opts.headers || {}) };
     if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-    const res = await fetch(`${apiBase}${clean}`, { ...opts, headers, cache: "no-store" });
+    const res = await fetch(targetUrl.href, { ...opts, headers, cache: "no-store" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
     return data;
