@@ -328,7 +328,10 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
                 ? parseResponsesRequest(body)
                 : parseChatRequest(body)
 
-            if (activeStore?.get?.().enabled === false) {
+            const currentState = !localProxyEnabled && activeStore?.reload
+              ? activeStore.reload()
+              : activeStore?.get?.()
+            if (currentState?.enabled === false) {
               return buildProtocolErrorResponse(
                 isMessages ? "anthropic" : isResponses ? "responses" : "chat",
                 Object.assign(new Error("Copilot MCP Bridge is paused. Enable it in the sidebar console."), {
@@ -338,11 +341,11 @@ export const CopilotMcpBridgePlugin = async (input = {}, options = {}) => {
               )
             }
 
-            const effectiveBridgeMode = String(bridgeModeOption || activeStore?.get?.().bridgeMode || "dom")
+            const effectiveBridgeMode = String(bridgeModeOption || currentState?.bridgeMode || "dom")
             return executeProtocolRequest(parsed, activeDriver, {
               mode: localProxyEnabled ? effectiveBridgeMode : "dom",
               toolBridge,
-              timeoutMs: activeStore?.get?.().timeoutMs,
+              timeoutMs: currentState?.timeoutMs,
               signal,
               onComplete({ model, usage }) {
                 if (usage && typeof magpie?.usage === "function") {
