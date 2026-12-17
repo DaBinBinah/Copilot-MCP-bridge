@@ -203,13 +203,13 @@ export async function startServer({
         ownOrigins(actualPort).has(lower) ||
         hasValidUiToken ||
         (isHealth && (isLocalOrigin || origin === "null")) ||
-        (origin === "null" && hasValidUiToken)
+        (origin === "null" && isUiApi)
       if (!allowed) {
         return sendJson(res, 403, { error: { message: "Forbidden Origin", type: "forbidden_origin" } })
       }
     }
 
-    const cors = corsHeaders(req, { port: actualPort, allowNullOrigin: isHealth || (isUiApi && checkUiAuth(req)) })
+    const cors = corsHeaders(req, { port: actualPort, allowNullOrigin: isHealth || isUiApi })
 
     if (req.method === "OPTIONS") {
       res.writeHead(204, cors)
