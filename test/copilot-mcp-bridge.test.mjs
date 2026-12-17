@@ -641,6 +641,24 @@ test("8. Enable/disable toggle pauses /v1 requests and boot/UI handle trailing-s
     assert.ok(badProtoRel.status === 400 || badProtoRel.status === 404)
     assert.ok(!badProtoRel.text.includes(uiToken))
 
+    // Sandboxed Magpie iframe sends Origin: null on CORS preflight OPTIONS without X-UI-Token
+    const preflightNull = await rawHttpRequest({
+      port: svc.port,
+      method: "OPTIONS",
+      reqPath: "/api/ui/status",
+      headers: { Origin: "null", "Access-Control-Request-Headers": "x-ui-token" },
+    })
+    assert.equal(preflightNull.status, 204)
+    assert.equal(preflightNull.headers["access-control-allow-origin"], "null")
+
+    const unauthNullStatus = await rawHttpRequest({
+      port: svc.port,
+      method: "GET",
+      reqPath: "/api/ui/status",
+      headers: { Origin: "null" },
+    })
+    assert.equal(unauthNullStatus.status, 401)
+
     const resumeRes = await rawHttpRequest({
       port: svc.port,
       method: "POST",
