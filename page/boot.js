@@ -23,6 +23,7 @@
   let theme = ""
   let port = DEFAULT_PORT
   let service = ""
+  let pageVisible = true
 
   setBar(20)
   try {
@@ -39,6 +40,13 @@
   } catch {}
 
   try {
+    if (typeof window.magpie?.visible === "boolean") pageVisible = window.magpie.visible
+    window.magpie?.onVisibility?.((v) => {
+      pageVisible = Boolean(v)
+    })
+  } catch {}
+
+  try {
     const opts = await withTimeout(window.magpie?.options?.get?.(), 1000)
     const n = Number(opts?.port)
     if (Number.isInteger(n) && n > 0 && n < 65536) port = n
@@ -52,6 +60,7 @@
   } catch {}
 
   const serviceBase = service ? (service.endsWith("/") ? service : `${service}/`) : ""
+
   let target = serviceBase || `http://127.0.0.1:${port}/`
   try {
     const u = new URL(target, location.href)
@@ -73,69 +82,218 @@
     const push = (u) => {
       if (u && !urls.includes(u)) urls.push(u)
     }
+    let pageOrigin = ""
+    try {
+      pageOrigin = new URL(location.href).origin
+    } catch {}
     try {
       const m = String(location.pathname || "").match(/^(\/_magpie\/plugin\/[^/]+\/)/)
-      if (m) push(new URL(`${m[1]}_magpie/service/${file}`, location.origin).href)
+      if (m && pageOrigin) push(new URL(`${m[1]}_magpie/service/${file}`, pageOrigin).href)
+    } catch {}
+    try {
+      if (serviceBase) {
+        const svcUrl = new URL(file, serviceBase)
+        if (pageOrigin && svcUrl.origin === pageOrigin) push(svcUrl.href)
+      }
+    } catch {}
+    try {
+      push(new URL(`_magpie/service/${file}`, location.href).href)
     } catch {}
     try {
       if (serviceBase) push(new URL(file, serviceBase).href)
     } catch {}
     try {
-      push(new URL(`_magpie/service/${file}`, location.href).href)
+      push(`http://127.0.0.1:${port}/${file}`)
     } catch {}
     return urls
   }
 
-  const probeFetch = async (base, timeoutMs) => {
-    const ctl = typeof AbortController === "function" ? new AbortController() : null
-    const timer = setTimeout(() => { try { ctl?.abort() } catch {} }, timeoutMs)
+  let pageOrigin = ""
+  try {
+    pageOrigin = new URL(location.href).origin
+  } catch {}
+
+  const svgProbeUrls = resolveProbeUrls("health.svg")
+  const jsonProbeUrls = resolveProbeUrls("health").filter((u) => {
     try {
-      const res = await fetch(`${base}?t=${Date.now()}`, { cache: "no-store", credentials: "same-origin", signal: ctl?.signal })
+      return Boolean(pageOrigin) && new URL(u).origin === pageOrigin
+    } catch {
+      return false
+    }
+  })
+
+  const probeImage = (base, timeoutMs) =>
+    new Promise((resolve) => {
+      const started = Date.now()
+      const img = new Image()
+      let settled = false
+      const finish = (ok, kind) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        img.onload = null
+        img.onerror = null
+        resolve({ ok, kind, ms: Date.now() - started })
+      }
+      const timer = setTimeout(() => finish(false, "timeout"), timeoutMs)
+      img.onload = () => finish(true, "ok")
+      img.onerror = () => finish(false, "error")
+      img.src = `${base}${base.includes("?") ? "&" : "?"}t=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    })
+
+  const probeFetch = async (base, timeoutMs) => {
+    const started = Date.now()
+    const ctl = typeof AbortController === "function" ? new AbortController() : null
+    const timer = setTimeout(() => {
+      try {
+        ctl?.abort()
+      } catch {}
+    }, timeoutMs)
+    try {
+      const url = `${base}${base.includes("?") ? "&" : "?"}t=${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      const res = await fetch(url, {
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: ctl?.signal,
+      })
       clearTimeout(timer)
-      return res.ok
+      if (res.ok) return { ok: true, kind: "ok", ms: Date.now() - started }
+      return { ok: false, kind: `http_${res.status}`, ms: Date.now() - started }
     } catch {
       clearTimeout(timer)
-      return false
+      const ms = Date.now() - started
+      const kind = ctl?.signal?.aborted ? "timeout" : "blocked"
+      return { ok: false, kind, ms }
     }
   }
 
-  const probeOnce = async () => {
-    const urls = resolveProbeUrls("health")
-    for (const u of urls) {
-      if (await probeFetch(u, 2200)) return true
-    }
-    return false
+  const probeOnce = async (timeoutMs = 2500) => {
+    const tasks = [
+      ...jsonProbeUrls.map((u) => probeFetch(u, timeoutMs)),
+      ...svgProbeUrls.map((u) => probeImage(u, timeoutMs)),
+    ]
+    if (!tasks.length) return { ok: false, allFastBlocked: true }
+
+    return new Promise((resolve) => {
+      let pending = tasks.length
+      let done = false
+      const results = []
+      for (const p of tasks) {
+        p.then((r) => {
+          if (done) return
+          if (r.ok) {
+            done = true
+            resolve({ ok: true, allFastBlocked: false })
+            return
+          }
+          results.push(r)
+          pending -= 1
+          if (pending === 0) {
+            done = true
+            const sawServerNotReady = results.some(
+              (x) => x.kind === "timeout" || (x.kind && x.kind.startsWith("http_")),
+            )
+            const allFast = results.every((x) => x.ms < 200)
+            resolve({ ok: false, allFastBlocked: !sawServerNotReady && allFast })
+          }
+        })
+      }
+    })
   }
 
   const enterConsole = () => {
     setBar(100, false)
+    if (hint) hint.hidden = true
+    if (actions) actions.hidden = true
     say(lang === "zh" ? "控制台已就绪，正在进入…" : "Console ready, opening…", false)
-    setTimeout(() => { try { location.replace(target) } catch {} }, 60)
+    setTimeout(() => {
+      try {
+        location.replace(target)
+      } catch {}
+    }, 60)
+  }
+
+  let running = false
+  let bgTimer = null
+
+  const stopBgWatch = () => {
+    if (bgTimer) {
+      clearInterval(bgTimer)
+      bgTimer = null
+    }
   }
 
   const startConnectLoop = async () => {
+    if (running) return
+    running = true
+    stopBgWatch()
     if (hint) hint.hidden = true
     if (actions) actions.hidden = true
-    for (let i = 1; i <= 12; i++) {
-      setBar(Math.min(88, 24 + i * 5), false)
-      say(lang === "zh" ? `正在连接本地控制台 (${i}/12)…` : `Connecting to local console (${i}/12)…`, false)
-      if (await probeOnce()) {
+
+    const maxAttempts = 15
+    let fastBlockedStreak = 0
+    for (let i = 1; i <= maxAttempts; i++) {
+      const pct = Math.min(86, 24 + i * 4)
+      setBar(pct, false)
+      say(
+        i === 1
+          ? lang === "zh"
+            ? "正在连接本地控制台…"
+            : "Connecting to local console…"
+          : lang === "zh"
+            ? `正在等待本地控制台启动 (${i}/${maxAttempts})…`
+            : `Waiting for local console (${i}/${maxAttempts})…`,
+        false,
+      )
+      const res = await probeOnce(i <= 3 ? 2000 : 3000)
+      if (res.ok) {
+        running = false
         enterConsole()
         return
       }
-      await new Promise((r) => setTimeout(r, 600))
+      if (res.allFastBlocked) {
+        fastBlockedStreak += 1
+        if (fastBlockedStreak >= 2 && target) {
+          running = false
+          enterConsole()
+          return
+        }
+      } else {
+        fastBlockedStreak = 0
+      }
+      await new Promise((r) => setTimeout(r, i <= 5 ? 450 : 900))
     }
+
+    running = false
     setBar(100, true)
-    say(lang === "zh" ? `本地控制台暂未响应 (127.0.0.1:${port})` : `Local console unavailable (127.0.0.1:${port})`, true)
+    say(
+      lang === "zh"
+        ? `本地控制台暂未响应 (127.0.0.1:${port})`
+        : `Local console unavailable (127.0.0.1:${port})`,
+      true,
+    )
     if (hint) {
-      hint.textContent = lang === "zh"
-        ? `请确认 local_proxy 已开启且端口 ${port} 未被占用，然后点击重试。`
-        : `Ensure local_proxy is enabled and port ${port} is free, then click Retry.`
+      hint.textContent =
+        lang === "zh"
+          ? `插件本地服务可能仍在冷启动、端口 ${port} 被其他程序占用，或插件主机尚未唤醒。点击「重试连接」或「直接打开」即可进入。`
+          : `The plugin local service may still be starting, port ${port} may be busy, or the plugin host has not woken yet. Click Retry or Open Directly.`
       hint.hidden = false
     }
     if (actions) actions.hidden = false
+
+    bgTimer = setInterval(async () => {
+      if (!pageVisible || running) return
+      const res = await probeOnce(2500)
+      if (res.ok) {
+        stopBgWatch()
+        enterConsole()
+      }
+    }, 3000)
   }
 
-  retryBtn?.addEventListener("click", () => startConnectLoop())
+  retryBtn?.addEventListener("click", () => {
+    startConnectLoop()
+  })
+
   await startConnectLoop()
 })()
